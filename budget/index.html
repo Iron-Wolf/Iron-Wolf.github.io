@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon budget</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<style>
+:root{
+  --bg:#f3f5f4; --surface:#fff; --ink:#1d2b2a; --muted:#6b7a78; --line:#dbe2e0;
+  --fixe:#2f5d8a; --fixe-bg:#e6eef6; --var:#a8691a; --var-bg:#f7eddc;
+  --rev:#2b7a55; --rev-bg:#e2f1e9; --neg:#b3382c; --warn-bg:#fdf0d5;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#121918; --surface:#1a2322; --ink:#e4eceb; --muted:#8fa09d; --line:#2c3836;
+    --fixe:#7fb0e0; --fixe-bg:#1b2a38; --var:#e0a458; --var-bg:#352a18;
+    --rev:#6fcb9b; --rev-bg:#173025; --neg:#ef8a7e; --warn-bg:#3a3017;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.6rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1.05rem;margin:32px 0 10px}
+.sub{color:var(--muted);margin:0 0 20px}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.loader{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type=text]{flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{width:100%;min-height:110px;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:12.5px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+button,label.btn{padding:8px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;cursor:pointer}
+button.ghost,label.btn{background:transparent;color:var(--ink);border-color:var(--line)}
+:focus-visible{outline:2px solid var(--fixe);outline-offset:2px}
+.msg{margin-top:10px;font-size:.9rem}
+.msg.err{color:var(--neg)}
+.warn{background:var(--warn-bg);border-radius:6px;padding:8px 12px;margin-top:12px;font-size:.9rem}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:20px}
+.tot{background:var(--surface);border:1px solid var(--line);border-left-width:5px;border-radius:6px;padding:10px 14px}
+.tot small{display:block;color:var(--muted)}
+.tot strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.tot.revenu{border-left-color:var(--rev)} .tot.fixe{border-left-color:var(--fixe)} .tot.variable{border-left-color:var(--var)} .tot.autre{border-left-color:var(--muted)}
+.pos{color:var(--rev)} .neg{color:var(--neg)}
+.scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line)}
+thead th{position:sticky;top:0;background:var(--surface);text-align:right;font-weight:600;white-space:nowrap}
+thead th:first-child,tbody th{text-align:left}
+tbody th{font-weight:400;position:sticky;left:0;background:var(--surface)}
+tr.grp th,tr.grp td{font-weight:700;border-top:2px solid var(--line)}
+tr.grp.revenu th,tr.grp.revenu td{background:var(--rev-bg)}
+tr.grp.fixe th,tr.grp.fixe td{background:var(--fixe-bg)}
+tr.grp.variable th,tr.grp.variable td{background:var(--var-bg)}
+tr.grp.autre th,tr.grp.autre td{background:var(--bg)}
+tr.sum th,tr.sum td{font-weight:700;background:var(--bg)}
+td.empty{color:var(--muted)}
+td[title]{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
+.totcol{font-weight:600;border-left:1px solid var(--line)}
+details{margin-top:28px;color:var(--muted)}
+pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-radius:6px;overflow:auto;color:var(--ink);font-size:.8rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Mon budget <span id="annee"></span></h1>
+  <p class="sub">Charge ton fichier YAML par URL, fichier ou copier-coller. Rien n'est envoyé nulle part.</p>
+
+  <section class="loader">
+    <div class="row">
+      <input type="text" id="url" placeholder="https://raw.githubusercontent.com/toi/depot/main/budget.yaml" aria-label="URL du fichier YAML">
+      <button id="btnUrl">Charger l'URL</button>
+      <label class="btn">Ouvrir un fichier<input type="file" id="file" accept=".yaml,.yml,.txt" hidden></label>
+    </div>
+    <textarea id="txt" spellcheck="false" placeholder="…ou colle ton YAML ici"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="btnTxt">Afficher</button>
+      <button class="ghost" id="btnEx">Exemple</button>
+      <button class="ghost" id="btnClr">Oublier</button>
+    </div>
+    <div id="msg" class="msg" role="status"></div>
+  </section>
+
+  <div id="out"></div>
+
+  <details>
+    <summary>Formats acceptés pour une dépense</summary>
+    <pre id="help"></pre>
+  </details>
+</main>
+
+<script>
+const MOIS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
+const FIRST=['revenu','fixe','variable'];
+const eur=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:2});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const label=k=>{const s=String(k).replace(/_/g,' ');return s.charAt(0).toUpperCase()+s.slice(1)};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+
+const EXAMPLE=`---
+annee: 2026
+type:
+  revenu:
+    - salaire_net
+    - remboursement
+    - solde_dispo
+  fixe:
+    - loyer
+    - assurance_habitation
+    - abonnement_box
+  variable:
+    - courses
+    - sorties
+depense:
+  "1":
+    salaire_net:
+      montant: 2000
+    solde_dispo:
+      montant: 150
+      desc: "report de décembre"
+    loyer:
+      montant: 650
+    abonnement_box:
+      montant: 29.99
+    courses:
+      - montant: 82.4
+        desc: "Marché"
+      - montant: 120
+        desc: "Supermarché"
+    sorties: 45        # raccourci : juste un nombre
+  "2":
+    salaire_net:
+      montant: 2000
+    loyer:
+      montant: 650
+    courses:
+      montant: 210
+  "3": null
+`;
+$('help').textContent=`loyer:
+  montant: 650
+  desc: "facultatif"
+
+loyer: 650            # raccourci
+
+courses:              # plusieurs lignes dans le même mois
+  - montant: 82.4
+    desc: "Marché"
+  - montant: 120
+
+Mois vide ("3": null) ou absent = ignoré.
+Les groupes sous "type:" sont libres : tout groupe autre que
+"revenu" compte comme dépense (fixe et variable sont mis en avant).`;
+
+/* ---------- lecture ---------- */
+function entries(v){
+  if(v==null||v==='') return [];
+  if(Array.isArray(v)) return v.flatMap(entries);
+  if(typeof v==='number') return [{montant:v,desc:''}];
+  if(typeof v==='object'){const m=Number(v.montant);return [{montant:isNaN(m)?0:m,desc:v.desc||''}]}
+  const n=Number(String(v).replace(',','.'));return isNaN(n)?[]:[{montant:n,desc:''}];
+}
+
+function compute(data){
+  if(!data||typeof data!=='object') throw new Error('Le YAML est vide ou invalide.');
+  if(!data.type||typeof data.type!=='object') throw new Error('Il manque la section "type:" (revenu / fixe / variable).');
+  const depense=data.depense||{};
+  const groups=[];
+  const names=Object.keys(data.type);
+  [...FIRST.filter(n=>names.includes(n)),...names.filter(n=>!FIRST.includes(n))].forEach(n=>{
+    groups.push({name:n,cats:(data.type[n]||[]).map(String)});
+  });
+  const known=new Set(groups.flatMap(g=>g.cats));
+  const unknown=new Set();
+  for(const m in depense) if(depense[m]) for(const c in depense[m]) if(!known.has(c)) unknown.add(c);
+  if(unknown.size) groups.push({name:'non classé',cats:[...unknown],auto:true});
+
+  const cell={}; // cell[cat][m] = {sum, descs[]}
+  for(const g of groups) for(const c of g.cats) cell[c]=Array.from({length:12},()=>({sum:0,descs:[],has:false}));
+  const monthsUsed=new Set();
+  const badMonths=[];
+  for(const m in depense){
+    const i=parseInt(m,10)-1;
+    if(!(i>=0&&i<12)){badMonths.push(m);continue}
+    if(!depense[m]) continue;
+    monthsUsed.add(i);
+    for(const c in depense[m]){
+      for(const e of entries(depense[m][c])){
+        const x=cell[c][i]; x.sum+=e.montant; x.has=true;
+        if(e.desc) x.descs.push(e.desc+' ('+eur.format(e.montant)+')');
+      }
+    }
+  }
+  const gTot=groups.map(g=>Array.from({length:12},(_,i)=>g.cats.reduce((s,c)=>s+cell[c][i].sum,0)));
+  return {data,groups,cell,gTot,monthsUsed,unknown:[...unknown],badMonths};
+}
+
+/* ---------- rendu ---------- */
+const money=v=>eur.format(Math.round(v*100)/100);
+const cls=g=>FIRST.includes(g.name)?g.name:'autre';
+
+function render(r){
+  const {groups,cell,gTot,monthsUsed}=r;
+  $('annee').textContent=r.data.annee||'';
+  const idx={}; groups.forEach((g,i)=>idx[g.name]=i);
+  const rev=idx.revenu!=null?gTot[idx.revenu]:Array(12).fill(0);
+  const dep=Array.from({length:12},(_,m)=>groups.reduce((s,g,i)=>g.name==='revenu'?s:s+gTot[i][m],0));
+  const reste=rev.map((v,m)=>v-dep[m]);
+  const sum=a=>a.reduce((s,v)=>s+v,0);
+  const nb=monthsUsed.size;
+  let h='';
+
+  if(r.unknown.length) h+=`<div class="warn">Catégories absentes de "type:" (comptées en dépenses) : <strong>${r.unknown.map(esc).join(', ')}</strong>. Faute de frappe ?</div>`;
+  if(r.badMonths.length) h+=`<div class="warn">Mois ignorés (attendu : "1" à "12") : ${r.badMonths.map(esc).join(', ')}</div>`;
+
+  // cartes du total annuel
+  h+='<div class="totals">';
+  groups.forEach((g,i)=>{ h+=`<div class="tot ${cls(g)}"><small>${esc(label(g.name))} · total année</small><strong>${money(sum(gTot[i]))}</strong></div>`; });
+  const rt=sum(reste);
+  h+=`<div class="tot"><small>Reste · total année</small><strong class="${rt<0?'neg':'pos'}">${money(rt)}</strong></div></div>`;
+  if(nb) h+=`<p class="sub" style="margin-top:8px">Moyenne sur les ${nb} mois renseignés : dépenses ${money(sum(dep)/nb)}, revenus ${money(sum(rev)/nb)}.</p>`;
+
+  const head=cols=>`<thead><tr>${cols.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>`;
+
+  // détail catégorie x mois
+  h+='<h2>Détail par catégorie</h2><p class="sub" style="margin-bottom:8px">Survole un montant souligné pour voir la description.</p><div class="scroll"><table>';
+  h+=head(['',...MOIS,'Total']);
+  h+='<tbody>';
+  groups.forEach((g,gi)=>{
+    h+=`<tr class="grp ${cls(g)}"><th scope="row">${esc(label(g.name))}</th>`;
+    gTot[gi].forEach(v=>h+=`<td class="num">${v?money(v):''}</td>`);
+    h+=`<td class="num totcol">${money(sum(gTot[gi]))}</td></tr>`;
+    g.cats.forEach(c=>{
+      const row=cell[c];
+      h+=`<tr><th scope="row">${esc(label(c))}</th>`;
+      row.forEach(x=>{
+        const t=x.descs.length?` title="${esc(x.descs.join('\n'))}"`:'';
+        h+=x.has?`<td class="num"${t}>${money(x.sum)}</td>`:'<td class="num empty">·</td>';
+      });
+      h+=`<td class="num totcol">${money(sum(row.map(x=>x.sum)))}</td></tr>`;
+    });
+  });
+  const on=m=>monthsUsed.has(m);
+  const cellOf=(m,txt,c)=>`<td class="num ${on(m)?c:'empty'}">${on(m)?txt:'·'}</td>`;
+  // total dépenses
+  h+=`<tr class="sum"><th scope="row">Total dépenses</th>`;
+  dep.forEach((v,m)=>h+=cellOf(m,money(v),''));
+  h+=`<td class="num totcol">${money(sum(dep))}</td></tr>`;
+  // reste
+  h+=`<tr class="sum"><th scope="row">Reste</th>`;
+  reste.forEach((v,m)=>h+=cellOf(m,money(v),v<0?'neg':'pos'));
+  h+=`<td class="num totcol"></td></tr>`;
+  // économie = reste du mois - reste du mois précédent
+  h+=`<tr class="sum"><th scope="row">Économie</th>`;
+  reste.forEach((v,m)=>{
+    if(m===0||!on(m)||!on(m-1)){h+='<td class="num empty">·</td>';return}
+    const e=v-reste[m-1];
+    h+=`<td class="num ${e<0?'neg':'pos'}">${e>0?'+':''}${money(e)}</td>`;
+  });
+  h+=`<td class="num totcol"></td></tr></tbody></table></div>`;
+  $('out').innerHTML=h;
+}
+
+/* ---------- chargement ---------- */
+function show(text,source){
+  const msg=$('msg');
+  try{
+    const r=compute(jsyaml.load(text));
+    render(r);
+    $('txt').value=text;
+    store.set('budget.yaml',text);
+    msg.className='msg';msg.textContent=source?`Chargé depuis ${source}.`:'Budget affiché.';
+  }catch(e){
+    msg.className='msg err';
+    msg.textContent='Impossible de lire ce YAML : '+e.message;
+  }
+}
+
+function normalizeUrl(u){
+  u=u.trim();
+  const m=u.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/);
+  return m?`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`:u;
+}
+
+async function loadUrl(u){
+  const msg=$('msg');
+  if(!u.trim()){msg.className='msg err';msg.textContent='Colle d\'abord une URL.';return}
+  u=normalizeUrl(u);
+  $('url').value=u;
+  msg.className='msg';msg.textContent='Chargement…';
+  try{
+    const res=await fetch(u,{cache:'no-store'});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    store.set('budget.url',u);
+    show(await res.text(),'l\'URL');
+  }catch(e){
+    msg.className='msg err';
+    msg.textContent='Téléchargement impossible ('+e.message+'). Vérifie l\'URL (utilise le lien "raw") ou que le serveur autorise le CORS ; sinon, colle le contenu ci-dessus.';
+  }
+}
+
+$('btnUrl').onclick=()=>loadUrl($('url').value);
+$('url').addEventListener('keydown',e=>{if(e.key==='Enter')loadUrl($('url').value)});
+$('btnTxt').onclick=()=>show($('txt').value,'');
+$('btnEx').onclick=()=>show(EXAMPLE,'');
+$('btnClr').onclick=()=>{store.del('budget.yaml');store.del('budget.url');$('txt').value='';$('url').value='';$('out').innerHTML='';$('annee').textContent='';$('msg').textContent='Données locales effacées.'};
+$('file').onchange=async e=>{const f=e.target.files[0];if(f)show(await f.text(),'« '+f.name+' »')};
+
+(function init(){
+  const q=new URLSearchParams(location.search).get('url');
+  if(q){loadUrl(q);return}
+  const saved=store.get('budget.yaml'), u=store.get('budget.url');
+  if(u) $('url').value=u;
+  if(saved) show(saved,'');
+  else show(EXAMPLE,'');
+})();
+</script>
+</body>
+</html>
