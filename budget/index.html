@@ -45,7 +45,7 @@ button.ghost,label.btn{background:transparent;color:var(--ink);border-color:var(
 .pos{color:var(--rev)} .neg{color:var(--neg)}
 .scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 table{border-collapse:collapse;width:100%;min-width:640px}
-th,td{padding:6px 10px;border-bottom:1px solid var(--line)}
+th,td{padding:3px 10px;border-bottom:1px solid var(--line)}
 thead th{position:sticky;top:0;background:var(--surface);text-align:right;font-weight:600;white-space:nowrap}
 thead th:first-child,tbody th{text-align:left}
 tbody th{font-weight:400;position:sticky;left:0;background:var(--surface)}
@@ -65,7 +65,6 @@ pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-r
 <body>
 <main>
   <h1>Mon budget <span id="annee"></span></h1>
-  <p class="sub">Charge ton fichier YAML par URL, fichier ou copier-coller. Rien n'est envoyé nulle part.</p>
 
   <section class="loader">
     <div class="row">
@@ -229,9 +228,6 @@ function render(r){
   h+=head(['',...MOIS,'Total']);
   h+='<tbody>';
   groups.forEach((g,gi)=>{
-    h+=`<tr class="grp ${cls(g)}"><th scope="row">${esc(label(g.name))}</th>`;
-    gTot[gi].forEach(v=>h+=`<td class="num">${v?money(v):''}</td>`);
-    h+=`<td class="num totcol">${money(sum(gTot[gi]))}</td></tr>`;
     g.cats.forEach(c=>{
       const row=cell[c];
       h+=`<tr><th scope="row">${esc(label(c))}</th>`;
@@ -241,6 +237,9 @@ function render(r){
       });
       h+=`<td class="num totcol">${money(sum(row.map(x=>x.sum)))}</td></tr>`;
     });
+    h+=`<tr class="grp ${cls(g)}"><th scope="row">${esc(label(g.name))}</th>`;
+    gTot[gi].forEach(v=>h+=`<td class="num">${v?money(v):''}</td>`);
+    h+=`<td class="num totcol">${money(sum(gTot[gi]))}</td></tr>`;
   });
   const on=m=>monthsUsed.has(m);
   const cellOf=(m,txt,c)=>`<td class="num ${on(m)?c:'empty'}">${on(m)?txt:'·'}</td>`;
