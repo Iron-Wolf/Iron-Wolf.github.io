@@ -224,10 +224,15 @@ function render(r){
 
   // cartes du total annuel
   h+='<div class="totals">';
-  groups.forEach((g,i)=>{ h+=`<div class="tot ${cls(g)}"><small>${esc(label(g.name))} · total année</small><strong>${money(sum(gTot[i]))}</strong></div>`; });
-  const rt=sum(reste);
-  h+=`<div class="tot"><small>Reste · total année</small><strong class="${rt<0?'neg':'pos'}">${money(rt)}</strong></div></div>`;
-  if(nb) h+=`<p class="sub" style="margin-top:8px">Moyenne sur les ${nb} mois renseignés : dépenses ${money(sum(dep)/nb)}, revenus ${money(sum(rev)/nb)}.</p>`;
+  const salaire=cell.salaire_net?sum(cell.salaire_net.map(x=>x.sum)):0;
+  const depTot=sum(dep), saved=salaire-depTot;
+  groups.forEach((g,i)=>{
+    if(g.name==='revenu') h+=`<div class="tot revenu"><small>Salaire net · total année</small><strong>${money(salaire)}</strong></div>`;
+    else h+=`<div class="tot ${cls(g)}"><small>${esc(label(g.name))} · total année</small><strong>${money(sum(gTot[i]))}</strong></div>`;
+  });
+  h+=`<div class="tot"><small>Total dépenses · total année</small><strong>${money(depTot)}</strong></div>`;
+  h+=`<div class="tot"><small>Économisé · salaire − dépenses</small><strong class="${saved<0?'neg':'pos'}">${money(saved)}</strong></div></div>`;
+  if(nb) h+=`<p class="sub" style="margin-top:8px">Moyenne sur les ${nb} mois renseignés : dépenses ${money(sum(dep)/nb)}, salaire net ${money(salaire/nb)}.</p>`;
 
   const head=cols=>`<thead><tr>${cols.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>`;
 
