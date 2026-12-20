@@ -43,11 +43,13 @@ button.ghost,label.btn{background:transparent;color:var(--ink);border-color:var(
 .tot strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
 .tot.revenu{border-left-color:var(--rev)} .tot.fixe{border-left-color:var(--fixe)} .tot.variable{border-left-color:var(--var)} .tot.autre{border-left-color:var(--muted)}
 .pos{color:var(--rev)} .neg{color:var(--neg)}
+.wide{width:max(100%,min(1400px,calc(100vw - 48px)));margin-left:50%;transform:translateX(-50%)}
 .scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
-table{border-collapse:collapse;width:100%;min-width:640px}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
 th,td{padding:3px 10px;border-bottom:1px solid var(--line)}
 thead th{position:sticky;top:0;background:var(--surface);text-align:right;font-weight:600;white-space:nowrap}
 thead th:first-child,tbody th{text-align:left}
+tbody th{white-space:nowrap}
 tbody th{font-weight:400;position:sticky;left:0;background:var(--surface)}
 tr.grp th,tr.grp td{font-weight:700;border-top:2px solid var(--line)}
 tr.grp.revenu th,tr.grp.revenu td{background:var(--rev-bg)}
@@ -56,7 +58,9 @@ tr.grp.variable th,tr.grp.variable td{background:var(--var-bg)}
 tr.grp.autre th,tr.grp.autre td{background:var(--bg)}
 tr.sum th,tr.sum td{font-weight:700;background:var(--bg)}
 td.empty{color:var(--muted)}
-td[title]{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
+td[data-tip]{cursor:pointer;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
+#tip{position:fixed;z-index:50;max-width:min(320px,90vw);padding:6px 10px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:.85rem;line-height:1.4;white-space:pre-line;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+#tip[hidden]{display:none}
 .totcol{font-weight:600;border-left:1px solid var(--line)}
 details{margin-top:28px;color:var(--muted)}
 pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-radius:6px;overflow:auto;color:var(--ink);font-size:.8rem}
@@ -88,6 +92,8 @@ pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-r
     <pre id="help"></pre>
   </details>
 </main>
+
+<div id="tip" role="tooltip" hidden></div>
 
 <script>
 const MOIS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
@@ -197,6 +203,8 @@ function compute(data){
 }
 
 /* ---------- rendu ---------- */
+const nf=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const n=v=>nf.format(Math.round(v*100)/100);
 const money=v=>eur.format(Math.round(v*100)/100);
 const cls=g=>FIRST.includes(g.name)?g.name:'autre';
 
@@ -224,43 +232,61 @@ function render(r){
   const head=cols=>`<thead><tr>${cols.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>`;
 
   // détail catégorie x mois
-  h+='<h2>Détail par catégorie</h2><p class="sub" style="margin-bottom:8px">Survole un montant souligné pour voir la description.</p><div class="scroll"><table>';
-  h+=head(['',...MOIS,'Total']);
+  h+='<h2>Détail par catégorie</h2><p class="sub" style="margin-bottom:8px">Survole ou touche un montant souligné pour voir sa description.</p><div class="scroll wide"><table>';
+  h+=head(['€',...MOIS,'Total']);
   h+='<tbody>';
   groups.forEach((g,gi)=>{
     g.cats.forEach(c=>{
       const row=cell[c];
       h+=`<tr><th scope="row">${esc(label(c))}</th>`;
       row.forEach(x=>{
-        const t=x.descs.length?` title="${esc(x.descs.join('\n'))}"`:'';
-        h+=x.has?`<td class="num"${t}>${money(x.sum)}</td>`:'<td class="num empty">·</td>';
+        const t=x.descs.length?` data-tip="${esc(x.descs.join('\n'))}" tabindex="0"`:'';
+        h+=x.has?`<td class="num"${t}>${n(x.sum)}</td>`:'<td class="num empty">·</td>';
       });
-      h+=`<td class="num totcol">${money(sum(row.map(x=>x.sum)))}</td></tr>`;
+      h+=`<td class="num totcol">${n(sum(row.map(x=>x.sum)))}</td></tr>`;
     });
     h+=`<tr class="grp ${cls(g)}"><th scope="row">${esc(label(g.name))}</th>`;
-    gTot[gi].forEach(v=>h+=`<td class="num">${v?money(v):''}</td>`);
-    h+=`<td class="num totcol">${money(sum(gTot[gi]))}</td></tr>`;
+    gTot[gi].forEach(v=>h+=`<td class="num">${v?n(v):''}</td>`);
+    h+=`<td class="num totcol">${n(sum(gTot[gi]))}</td></tr>`;
   });
   const on=m=>monthsUsed.has(m);
   const cellOf=(m,txt,c)=>`<td class="num ${on(m)?c:'empty'}">${on(m)?txt:'·'}</td>`;
   // total dépenses
   h+=`<tr class="sum"><th scope="row">Total dépenses</th>`;
-  dep.forEach((v,m)=>h+=cellOf(m,money(v),''));
-  h+=`<td class="num totcol">${money(sum(dep))}</td></tr>`;
+  dep.forEach((v,m)=>h+=cellOf(m,n(v),''));
+  h+=`<td class="num totcol">${n(sum(dep))}</td></tr>`;
   // reste
   h+=`<tr class="sum"><th scope="row">Reste</th>`;
-  reste.forEach((v,m)=>h+=cellOf(m,money(v),v<0?'neg':'pos'));
+  reste.forEach((v,m)=>h+=cellOf(m,n(v),v<0?'neg':'pos'));
   h+=`<td class="num totcol"></td></tr>`;
   // économie = reste du mois - reste du mois précédent
   h+=`<tr class="sum"><th scope="row">Économie</th>`;
   reste.forEach((v,m)=>{
     if(m===0||!on(m)||!on(m-1)){h+='<td class="num empty">·</td>';return}
     const e=v-reste[m-1];
-    h+=`<td class="num ${e<0?'neg':'pos'}">${e>0?'+':''}${money(e)}</td>`;
+    h+=`<td class="num ${e<0?'neg':'pos'}">${e>0?'+':''}${n(e)}</td>`;
   });
   h+=`<td class="num totcol"></td></tr></tbody></table></div>`;
   $('out').innerHTML=h;
 }
+
+/* ---------- infobulles (instantanées, tactiles) ---------- */
+const tip=$('tip');
+function showTip(td){
+  tip.textContent=td.dataset.tip; tip.hidden=false;
+  const r=td.getBoundingClientRect(), w=tip.offsetWidth, h=tip.offsetHeight;
+  const left=Math.max(8,Math.min(r.left+r.width/2-w/2,innerWidth-w-8));
+  let top=r.bottom+6; if(top+h>innerHeight-8) top=r.top-h-6;
+  tip.style.left=left+'px'; tip.style.top=Math.max(8,top)+'px';
+}
+const hideTip=()=>{tip.hidden=true};
+const tipCell=e=>e.target.closest&&e.target.closest('td[data-tip]');
+document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse'){const c=tipCell(e);if(c)showTip(c)}});
+document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&tipCell(e))hideTip()});
+document.addEventListener('click',e=>{const c=tipCell(e);c?showTip(c):hideTip()});
+document.addEventListener('focusin',e=>{const c=tipCell(e);if(c)showTip(c)});
+document.addEventListener('focusout',hideTip);
+document.addEventListener('scroll',hideTip,true);
 
 /* ---------- chargement ---------- */
 function show(text,source){
