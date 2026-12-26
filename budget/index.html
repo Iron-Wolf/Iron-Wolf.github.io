@@ -29,6 +29,7 @@ h2{font-size:1.05rem;margin:32px 0 10px}
 .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .loader{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 input[type=text],input[type=password]{flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 textarea{width:100%;min-height:110px;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:12.5px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 button,label.btn{padding:8px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;cursor:pointer}
@@ -74,6 +75,7 @@ pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-r
     <div class="row">
       <input type="text" id="url" placeholder="https://raw.githubusercontent.com/toi/depot/main/budget.yaml" aria-label="URL du fichier YAML">
       <button id="btnUrl">Charger l'URL</button>
+      <select id="years" hidden aria-label="Autres fichiers année"></select>
       <label class="btn">Ouvrir un fichier<input type="file" id="file" accept=".yaml,.yml,.txt" hidden></label>
     </div>
     <div class="row" style="margin-top:8px">
@@ -317,13 +319,33 @@ function normalizeUrl(u){
   return m?`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`:u;
 }
 
-function ghApi(u){
+function ghParse(u){
   const m=u.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/)||u.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/(.+)$/);
   if(!m) return null;
   const rest=m[3].split('?')[0].replace(/^refs\/heads\//,''), i=rest.indexOf('/');
   if(i<0) return null;
-  const path=rest.slice(i+1).split('/').map(encodeURIComponent).join('/');
-  return `https://api.github.com/repos/${m[1]}/${m[2]}/contents/${path}?ref=${encodeURIComponent(rest.slice(0,i))}`;
+  const parts=rest.slice(i+1).split('/');
+  return {owner:m[1],repo:m[2],ref:rest.slice(0,i),name:parts.pop(),dir:parts};
+}
+const enc=a=>a.map(encodeURIComponent).join('/');
+const apiUrl=(p,segs)=>`https://api.github.com/repos/${p.owner}/${p.repo}/contents${segs.length?'/'+enc(segs):''}?ref=${encodeURIComponent(p.ref)}`;
+const ghApi=u=>{const p=ghParse(u);return p&&apiUrl(p,[...p.dir,p.name])};
+
+/* liste des fichiers AAAA.yaml du dossier du fichier courant */
+async function listYears(u,tok){
+  const sel=$('years'), p=ghParse(u);
+  sel.hidden=true;
+  if(!p) return;
+  try{
+    const res=await fetch(apiUrl(p,p.dir),{headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github+json'},cache:'no-store'});
+    if(!res.ok) return;
+    const files=(await res.json()).filter(f=>f.type==='file'&&/^\d{4}\.ya?ml$/i.test(f.name)).map(f=>f.name).sort();
+    if(!files.length) return;
+    sel.innerHTML=files.map(n=>`<option value="${esc(n)}"${n===p.name?' selected':''}>${esc(n)}</option>`).join('');
+    if(!files.includes(p.name)) sel.insertAdjacentHTML('afterbegin','<option value="" selected disabled>Autres années…</option>');
+    sel.onchange=()=>loadUrl(`https://raw.githubusercontent.com/${p.owner}/${p.repo}/${p.ref}/${p.dir.length?p.dir.join('/')+'/':''}${sel.value}`);
+    sel.hidden=false;
+  }catch(e){}
 }
 
 async function loadUrl(u){
@@ -341,6 +363,7 @@ async function loadUrl(u){
     store.set('budget.url',u);
     if(api) store.set('budget.token',tok);
     show(await res.text(),api?'GitHub (avec token)':'l\'URL');
+    if(api) listYears(u,tok); else $('years').hidden=true;
   }catch(e){
     msg.className='msg err';
     msg.textContent=api
