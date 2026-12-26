@@ -29,7 +29,7 @@ h2{font-size:1.05rem;margin:32px 0 10px}
 .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .loader{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input[type=text]{flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=text],input[type=password]{flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 textarea{width:100%;min-height:110px;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:12.5px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 button,label.btn{padding:8px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;cursor:pointer}
 button.ghost,label.btn{background:transparent;color:var(--ink);border-color:var(--line)}
@@ -75,6 +75,9 @@ pre{background:var(--surface);border:1px solid var(--line);padding:12px;border-r
       <input type="text" id="url" placeholder="https://raw.githubusercontent.com/toi/depot/main/budget.yaml" aria-label="URL du fichier YAML">
       <button id="btnUrl">Charger l'URL</button>
       <label class="btn">Ouvrir un fichier<input type="file" id="file" accept=".yaml,.yml,.txt" hidden></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="password" id="tok" placeholder="Token GitHub (dépôt privé, lecture seule). Gardé uniquement dans ce navigateur" autocomplete="off" aria-label="Token GitHub">
     </div>
     <textarea id="txt" spellcheck="false" placeholder="…ou colle ton YAML ici"></textarea>
     <div class="row" style="margin-top:10px">
@@ -314,20 +317,35 @@ function normalizeUrl(u){
   return m?`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`:u;
 }
 
+function ghApi(u){
+  const m=u.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/)||u.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/(.+)$/);
+  if(!m) return null;
+  const rest=m[3].split('?')[0].replace(/^refs\/heads\//,''), i=rest.indexOf('/');
+  if(i<0) return null;
+  const path=rest.slice(i+1).split('/').map(encodeURIComponent).join('/');
+  return `https://api.github.com/repos/${m[1]}/${m[2]}/contents/${path}?ref=${encodeURIComponent(rest.slice(0,i))}`;
+}
+
 async function loadUrl(u){
   const msg=$('msg');
   if(!u.trim()){msg.className='msg err';msg.textContent='Colle d\'abord une URL.';return}
   u=normalizeUrl(u);
   $('url').value=u;
+  const tok=$('tok').value.trim(), api=tok?ghApi(u):null;
   msg.className='msg';msg.textContent='Chargement…';
   try{
-    const res=await fetch(u,{cache:'no-store'});
-    if(!res.ok) throw new Error('HTTP '+res.status);
+    const res=await fetch(api||u,api?{headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github.raw+json'},cache:'no-store'}:{cache:'no-store'});
+    if(!res.ok){
+      const e=new Error('HTTP '+res.status);e.status=res.status;throw e;
+    }
     store.set('budget.url',u);
-    show(await res.text(),'l\'URL');
+    if(api) store.set('budget.token',tok);
+    show(await res.text(),api?'GitHub (avec token)':'l\'URL');
   }catch(e){
     msg.className='msg err';
-    msg.textContent='Téléchargement impossible ('+e.message+'). Vérifie l\'URL (utilise le lien "raw") ou que le serveur autorise le CORS ; sinon, colle le contenu ci-dessus.';
+    msg.textContent=api
+      ?(e.status===401?'Token refusé (invalide ou expiré).':e.status===404?'Fichier introuvable : vérifie le chemin et que le token a accès à ce dépôt (permission "Contents : Read-only").':'Téléchargement impossible ('+e.message+').')
+      :'Téléchargement impossible ('+e.message+'). Si le dépôt est privé, renseigne un token GitHub ci-dessus ; sinon utilise le lien "raw" ou colle le contenu.';
   }
 }
 
@@ -335,11 +353,13 @@ $('btnUrl').onclick=()=>loadUrl($('url').value);
 $('url').addEventListener('keydown',e=>{if(e.key==='Enter')loadUrl($('url').value)});
 $('btnTxt').onclick=()=>show($('txt').value,'');
 $('btnEx').onclick=()=>show(EXAMPLE,'');
-$('btnClr').onclick=()=>{store.del('budget.yaml');store.del('budget.url');$('txt').value='';$('url').value='';$('out').innerHTML='';$('annee').textContent='';$('msg').textContent='Données locales effacées.'};
+$('btnClr').onclick=()=>{store.del('budget.yaml');store.del('budget.url');store.del('budget.token');$('tok').value='';$('txt').value='';$('url').value='';$('out').innerHTML='';$('annee').textContent='';$('msg').textContent='Données locales effacées.'};
 $('file').onchange=async e=>{const f=e.target.files[0];if(f)show(await f.text(),'« '+f.name+' »')};
 
 (function init(){
-  const q=new URLSearchParams(location.search).get('url');
+  const P=new URLSearchParams(location.search);
+  $('tok').value=P.get('token')||store.get('budget.token')||'';
+  const q=P.get('url');
   if(q){loadUrl(q);return}
   const saved=store.get('budget.yaml'), u=store.get('budget.url');
   if(u) $('url').value=u;
